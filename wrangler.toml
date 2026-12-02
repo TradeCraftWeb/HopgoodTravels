@@ -1,0 +1,11 @@
+name = "travel-journal-uploads"
+main = "worker.js"
+compatibility_date = "2024-11-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "travel-journal-photos"   # <- your R2 bucket name
+
+[vars]
+FIREBASE_API_KEY = "YOUR_FIREBASE_API_KEY"
+ALLOWED_ORIGIN = "https://YOUR-USERNAME.github.io"

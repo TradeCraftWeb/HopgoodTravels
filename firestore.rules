@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /journeys/{jid} {
+      // Anyone with the (unguessable) journey id can read; nobody can list journeys.
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      match /trips/{tid} {
+        allow read: if true;
+        allow write: if request.auth != null &&
+          get(/databases/$(db)/documents/journeys/$(jid)).data.owner == request.auth.uid;
+      }
+    }
+  }
+}
