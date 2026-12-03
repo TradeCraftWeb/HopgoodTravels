@@ -21,6 +21,9 @@ button:hover{filter:brightness(.96)}button:disabled{opacity:.5}
 @media(max-width:720px){#panel{top:auto;height:48%;width:100%;border-top:1px solid var(--line)}#map.shift{left:0;bottom:48%}}
 .item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px}
 .item .ic{font-size:22px}.item small,.mut{color:var(--mut)}
+.trip-row{display:flex;gap:6px;margin-bottom:8px}.trip-row .item{flex:1;min-width:0;margin:0}
+.drag-handle{padding:0 9px;touch-action:none;cursor:grab;color:var(--mut);font-size:20px;line-height:1}
+.drag-handle:active{cursor:grabbing}.trip-row.dragging{opacity:.5}
 label{display:block;font-weight:600;margin:14px 0 5px;font-size:13px}
 input[type=text],input[type=email],input[type=password],textarea{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff}
 textarea{min-height:110px;resize:vertical}
@@ -54,7 +57,7 @@ textarea{min-height:110px;resize:vertical}
 import {firebaseConfig as FC, UPLOAD_WORKER_URL as W} from './config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc,collection,getDocs,addDoc,updateDoc,deleteDoc,query,orderBy} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore,doc,getDoc,setDoc,collection,getDocs,addDoc,updateDoc,deleteDoc,query,orderBy,writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ICON={plane:'✈️',boat:'🚢',car:'🚗',train:'🚂'};
 const app=initializeApp(FC),auth=getAuth(app),db=getFirestore(app);
@@ -84,7 +87,7 @@ onAuthStateChanged(auth,async u=>{user=u;showAuth(false);$('#authBtn').textConte
   }catch(err){console.error(err);$('#panel').innerHTML='<h2>Setup needed</h2><p class="mut">Could not reach Firebase. Check config.js and the README. <br><small>'+esc(err.message)+'</small></p>'}
 });
 async function load(){const s=await getDocs(query(collection(db,'journeys',jid,'trips'),orderBy('createdAt')));
-  trips=s.docs.map(d=>({id:d.id,...d.data()}));draw()}
+  trips=s.docs.map((d,i)=>({id:d.id,...d.data(),order:Number.isFinite(d.data().order)?d.data().order:i})).sort((a,b)=>a.order-b.order);draw()}
 
 // ---- Map drawing ----
 function arc(a,b,n=64){const r=Math.PI/180,p1=a.lat*r,l1=a.lng*r,p2=b.lat*r,l2=b.lng*r;
@@ -94,6 +97,15 @@ function arc(a,b,n=64){const r=Math.PI/180,p1=a.lat*r,l1=a.lng*r,p2=b.lat*r,l2=b
     const x=A*Math.cos(p1)*Math.cos(l1)+B*Math.cos(p2)*Math.cos(l2),y=A*Math.cos(p1)*Math.sin(l1)+B*Math.cos(p2)*Math.sin(l2),z=A*Math.sin(p1)+B*Math.sin(p2);
     let lng=Math.atan2(y,x)/r;while(lng-prev>180)lng-=360;while(lng-prev<-180)lng+=360;prev=lng;pts.push([Math.atan2(z,Math.hypot(x,y))/r,lng])}
   return pts}
+function splitAtDateLine(pts){const lines=[[]];let world=Math.floor((pts[0][1]+180)/360);
+  lines[0].push([pts[0][0],pts[0][1]-world*360]);
+  for(let i=1;i<pts.length;i++){const [lat,lng]=pts[i],previous=pts[i-1],nextWorld=Math.floor((lng+180)/360);
+    if(nextWorld!==world){const boundary=nextWorld>world?180+world*360:-180+world*360;
+      const f=(boundary-previous[1])/(lng-previous[1]),crossingLat=previous[0]+(lat-previous[0])*f;
+      lines[lines.length-1].push([crossingLat,boundary-world*360]);
+      world=nextWorld;lines.push([[crossingLat,boundary-world*360]])}
+    lines[lines.length-1].push([lat,lng-world*360])}
+  return lines}
 function draw(){layer.clearLayers();
   $('#title').textContent=journey?.title||'Travel Journal';
   $('#badge').textContent=journey&&!owner?'👁 View only':'';
@@ -102,7 +114,8 @@ function draw(){layer.clearLayers();
     L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,28],html:`<div class="pin ${t.isHome?'home':''}"><span>${t.isHome?'🏠':i}</span></div>`})})
       .on('click',()=>detail(t.id)).bindTooltip(esc(t.location)).addTo(layer);
     if(i>0){const pts=arc(trips[i-1],t);
-      L.polyline(pts,{color:'#14606b',weight:3,opacity:.8,dashArray:t.mode==='plane'?'2 8':t.mode==='boat'?'10 8':null}).addTo(layer);
+      const routeStyle={color:'#14606b',weight:3,opacity:.8,dashArray:t.mode==='plane'?'2 8':t.mode==='boat'?'10 8':null};
+      splitAtDateLine(pts).forEach(segment=>L.polyline(segment,routeStyle).addTo(layer));
       L.marker(pts[pts.length>>1],{icon:L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],html:`<div class="mode-ic">${ICON[t.mode]||'➜'}</div>`}),interactive:false}).addTo(layer)}});
   if(trips.length&&!selected)map.fitBounds(trips.map(t=>[t.lat,t.lng]),{padding:[60,60],maxZoom:6});
   list()}
@@ -111,10 +124,22 @@ function draw(){layer.clearLayers();
 function shift(on){$('#map').classList.toggle('shift',on);setTimeout(()=>map.invalidateSize(),50)}
 function list(){selected=null;shift(true);const p=$('#panel');
   p.innerHTML=`<h2>${esc(journey?.title||'Journey')}</h2><p class="mut">${trips.length?trips.length+' stop'+(trips.length>1?'s':''):''}</p>`+
-   (trips.length?trips.map((t,i)=>`<button class="item" data-id="${t.id}"><span class="ic">${t.isHome?'🏠':ICON[t.mode]}</span><span><b>${esc(t.location)}</b><br><small>${t.isHome?'Home – where it all began':'Stop '+i}${t.photos?.length?' · '+t.photos.length+' 📷':''}</small></span></button>`).join(''):
+   (trips.length?trips.map((t,i)=>`<div class="trip-row" data-trip-id="${t.id}">${owner?`<button type="button" class="drag-handle" aria-label="Drag ${esc(t.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button class="item" data-id="${t.id}"><span class="ic">${t.isHome?'🏠':ICON[t.mode]}</span><span><b>${esc(t.location)}</b><br><small>${t.isHome?'Home – where it all began':'Stop '+i}${t.photos?.length?' · '+t.photos.length+' 📷':''}</small></span></button></div>`).join(''):
    (owner?'<p>Welcome! Start by setting your <b>Home</b> location – this is where your journey begins.</p><button class="primary" id="startBtn">🏠 Set home</button>':'<p class="mut">No trips yet.</p>'));
   p.querySelectorAll('.item').forEach(b=>b.onclick=()=>detail(b.dataset.id));
+  p.querySelectorAll('.drag-handle').forEach(handle=>{
+    handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.closest('.trip-row').classList.add('dragging');handle.setPointerCapture(e.pointerId)};
+    handle.onpointermove=e=>{if(!handle.hasPointerCapture(e.pointerId))return;const row=handle.closest('.trip-row'),under=document.elementFromPoint(e.clientX,e.clientY)?.closest('.trip-row');if(!under||under===row)return;
+      const bounds=under.getBoundingClientRect();under.parentNode.insertBefore(row,e.clientY<bounds.top+bounds.height/2?under:under.nextSibling)};
+    handle.onpointerup=async e=>{if(!handle.hasPointerCapture(e.pointerId))return;handle.releasePointerCapture(e.pointerId);const row=handle.closest('.trip-row');row.classList.remove('dragging');
+      const reordered=[...p.querySelectorAll('.trip-row')].map(r=>trips.find(t=>t.id===r.dataset.tripId));if(reordered.some((t,i)=>t!==trips[i]))await saveTripOrder(reordered)};
+    handle.onpointercancel=()=>list();
+  });
   $('#startBtn')&&($('#startBtn').onclick=()=>form())}
+async function saveTripOrder(reordered){const batch=writeBatch(db);
+  reordered.forEach((trip,order)=>batch.update(doc(db,'journeys',jid,'trips',trip.id),{order}));
+  try{await batch.commit();trips=reordered.map((trip,order)=>({...trip,order}));draw()}
+  catch(err){console.error(err);list();toast('Could not reorder trips: '+err.message)}}
 function detail(id){const t=trips.find(x=>x.id===id);selected=id;shift(true);map.flyTo([t.lat,t.lng],Math.max(map.getZoom(),5));
   $('#panel').innerHTML=`<button id="back">← All stops</button><h2 style="margin-top:14px">${t.isHome?'🏠 ':ICON[t.mode]+' '}${esc(t.location)}</h2>
   <p class="mut">${t.isHome?'Home – start of the journey':'Arrived by '+t.mode}</p>
@@ -155,7 +180,7 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
     $('#save').disabled=true;
     try{const urls=[];for(let i=0;i<files.length;i++){$('#save').textContent=`Uploading ${i+1}/${files.length}…`;urls.push(await upload(files[i]))}
       const data={location:$('#loc').value.trim(),lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:[...photos,...urls],mode:isHome?null:mode,isHome};
-      if(t)await updateDoc(doc(db,'journeys',jid,'trips',t.id),data);else await addDoc(collection(db,'journeys',jid,'trips'),{...data,createdAt:Date.now()});
+      if(t)await updateDoc(doc(db,'journeys',jid,'trips',t.id),data);else await addDoc(collection(db,'journeys',jid,'trips'),{...data,createdAt:Date.now(),order:trips.reduce((max,trip)=>Math.max(max,trip.order),-1)+1});
       tmp&&map.removeLayer(tmp);tmp=null;await load();toast('Saved')}
     catch(x){console.error(x);err.textContent='Save failed: '+x.message;$('#save').disabled=false;$('#save').textContent='Save'}}}
 

@@ -1,4 +1,4 @@
-name = "travel-journal-uploads"
+name = "travel-journal-photos"
 main = "worker.js"
 compatibility_date = "2024-11-01"
 
@@ -7,5 +7,5 @@ binding = "BUCKET"
 bucket_name = "travel-journal-photos"   # <- your R2 bucket name
 
 [vars]
-FIREBASE_API_KEY = "YOUR_FIREBASE_API_KEY"
-ALLOWED_ORIGIN = "https://YOUR-USERNAME.github.io"
+FIREBASE_API_KEY = "AIzaSyBPnx2-W7wUSoJuVmag0H4DsUi7ZRKcgqo"
+ALLOWED_ORIGIN = "https://TradeCraftWeb.github.io"
