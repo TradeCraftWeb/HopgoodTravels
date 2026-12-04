@@ -8,4 +8,4 @@ bucket_name = "travel-journal-photos"   # <- your R2 bucket name
 
 [vars]
 FIREBASE_API_KEY = "AIzaSyBPnx2-W7wUSoJuVmag0H4DsUi7ZRKcgqo"
-ALLOWED_ORIGIN = "https://TradeCraftWeb.github.io"
+ALLOWED_ORIGIN = "https://hopgoodtraveljournal.co.uk"

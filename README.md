@@ -27,7 +27,7 @@ Browsers can't safely hold R2 secrets, so a tiny Worker sits in front of the buc
    wrangler login
    wrangler deploy
    ```
-   `wrangler deploy` creates and deploys the Worker in your Cloudflare account; you do not need to create it separately or paste the config into the dashboard.
+   `wrangler deploy` creates and deploys the Worker in your Cloudflare account; you do not need to create it separately or paste the config into the dashboard. Run it again whenever you change `worker.js` or `wrangler.toml`.
 4. Copy the Worker URL it prints into `UPLOAD_WORKER_URL` in `config.js`.
 
 ## 3. Deploy to GitHub Pages
