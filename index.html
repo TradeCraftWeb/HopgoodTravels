@@ -99,13 +99,13 @@ function arc(a,b,n=64){const r=Math.PI/180,p1=a.lat*r,l1=a.lng*r,p2=b.lat*r,l2=b
     let lng=Math.atan2(y,x)/r;while(lng-prev>180)lng-=360;while(lng-prev<-180)lng+=360;prev=lng;pts.push([Math.atan2(z,Math.hypot(x,y))/r,lng])}
   return pts}
 function splitAtDateLine(pts){const lines=[[]];let world=Math.floor((pts[0][1]+180)/360);
-  lines[0].push([pts[0][0],pts[0][1]-world*360]);
+  lines[0].push(pts[0]);
   for(let i=1;i<pts.length;i++){const [lat,lng]=pts[i],previous=pts[i-1],nextWorld=Math.floor((lng+180)/360);
     if(nextWorld!==world){const boundary=nextWorld>world?180+world*360:-180+world*360;
       const f=(boundary-previous[1])/(lng-previous[1]),crossingLat=previous[0]+(lat-previous[0])*f;
-      lines[lines.length-1].push([crossingLat,boundary-world*360]);
-      world=nextWorld;lines.push([[crossingLat,boundary-world*360]])}
-    lines[lines.length-1].push([lat,lng-world*360])}
+      lines[lines.length-1].push([crossingLat,boundary]);
+      world=nextWorld;lines.push([[crossingLat,boundary]])}
+    lines[lines.length-1].push([lat,lng])}
   return lines}
 function draw(){layer.clearLayers();
   $('#title').textContent=journey?.title||'Travel Journal';
