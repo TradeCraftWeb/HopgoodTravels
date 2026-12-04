@@ -98,6 +98,15 @@ function arc(a,b,n=64){const r=Math.PI/180,p1=a.lat*r,l1=a.lng*r,p2=b.lat*r,l2=b
     const x=A*Math.cos(p1)*Math.cos(l1)+B*Math.cos(p2)*Math.cos(l2),y=A*Math.cos(p1)*Math.sin(l1)+B*Math.cos(p2)*Math.sin(l2),z=A*Math.sin(p1)+B*Math.sin(p2);
     let lng=Math.atan2(y,x)/r;while(lng-prev>180)lng-=360;while(lng-prev<-180)lng+=360;prev=lng;pts.push([Math.atan2(z,Math.hypot(x,y))/r,lng])}
   return pts}
+function splitAtDateLine(pts){const lines=[[]];let world=Math.floor((pts[0][1]+180)/360);
+  lines[0].push([pts[0][0],pts[0][1]-world*360]);
+  for(let i=1;i<pts.length;i++){const [lat,lng]=pts[i],previous=pts[i-1],nextWorld=Math.floor((lng+180)/360);
+    if(nextWorld!==world){const boundary=nextWorld>world?180+world*360:-180+world*360;
+      const f=(boundary-previous[1])/(lng-previous[1]),crossingLat=previous[0]+(lat-previous[0])*f;
+      lines[lines.length-1].push([crossingLat,boundary-world*360]);
+      world=nextWorld;lines.push([[crossingLat,boundary-world*360]])}
+    lines[lines.length-1].push([lat,lng-world*360])}
+  return lines}
 function draw(){layer.clearLayers();
   $('#title').textContent=journey?.title||'Travel Journal';
   $('#badge').textContent=journey&&!owner?'👁 View only':'';
@@ -109,7 +118,7 @@ function draw(){layer.clearLayers();
       .on('click',()=>detail(t.id)).bindTooltip(esc(t.location)).addTo(layer);
     if(i>0){const pts=arc(mapTrips[i-1],t);
       const routeStyle={color:'#14606b',weight:3,opacity:.8,dashArray:t.mode==='plane'?'2 8':t.mode==='boat'?'10 8':null};
-      L.polyline(pts,routeStyle).addTo(layer);
+      splitAtDateLine(pts).forEach(segment=>L.polyline(segment,routeStyle).addTo(layer));
       L.marker(pts[pts.length>>1],{icon:L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],html:`<div class="mode-ic">${ICON[t.mode]||'➜'}</div>`}),interactive:false}).addTo(layer)}});
   if(mapTrips.length&&!selected)map.fitBounds(mapTrips.map(t=>[t.lat,t.lng]),{padding:[60,60],maxZoom:6});
   list()}
