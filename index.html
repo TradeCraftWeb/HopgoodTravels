@@ -94,6 +94,33 @@ const layer=L.layerGroup().addTo(map);
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2500)}
 const photoInfo=p=>typeof p==='string'?{url:p,caption:'',cover:false}:{url:p?.url||'',caption:p?.caption||'',cover:!!p?.cover};
 function coverPhoto(t){const photos=(t.photos||[]).map(photoInfo);return photos.find(p=>p.cover)?.url||photos[0]?.url||''}
+const COUNTRY_CODES={
+  'afghanistan':'AF','albania':'AL','algeria':'DZ','andorra':'AD','angola':'AO','argentina':'AR','armenia':'AM','australia':'AU','austria':'AT','azerbaijan':'AZ',
+  'bahamas':'BS','bahrain':'BH','bangladesh':'BD','barbados':'BB','belarus':'BY','belgium':'BE','belize':'BZ','benin':'BJ','bhutan':'BT','bolivia':'BO','bosnia and herzegovina':'BA','botswana':'BW','brazil':'BR','brunei':'BN','bulgaria':'BG',
+  'cambodia':'KH','cameroon':'CM','canada':'CA','chile':'CL','china':'CN','colombia':'CO','costa rica':'CR','croatia':'HR','cuba':'CU','cyprus':'CY','czech republic':'CZ','czechia':'CZ',
+  'denmark':'DK','dominican republic':'DO',
+  'ecuador':'EC','egypt':'EG','el salvador':'SV','estonia':'EE','ethiopia':'ET',
+  'finland':'FI','france':'FR',
+  'georgia':'GE','germany':'DE','ghana':'GH','greece':'GR','guatemala':'GT',
+  'haiti':'HT','honduras':'HN','hong kong':'HK','hungary':'HU',
+  'iceland':'IS','india':'IN','indonesia':'ID','iran':'IR','iraq':'IQ','ireland':'IE','israel':'IL','italy':'IT',
+  'jamaica':'JM','japan':'JP','jordan':'JO',
+  'kazakhstan':'KZ','kenya':'KE','kuwait':'KW',
+  'latvia':'LV','lebanon':'LB','libya':'LY','liechtenstein':'LI','lithuania':'LT','luxembourg':'LU',
+  'malaysia':'MY','malta':'MT','mexico':'MX','moldova':'MD','monaco':'MC','mongolia':'MN','montenegro':'ME','morocco':'MA','myanmar':'MM',
+  'nepal':'NP','netherlands':'NL','new zealand':'NZ','nicaragua':'NI','nigeria':'NG','north korea':'KP','north macedonia':'MK','norway':'NO',
+  'oman':'OM',
+  'pakistan':'PK','panama':'PA','papua new guinea':'PG','paraguay':'PY','peru':'PE','philippines':'PH','poland':'PL','portugal':'PT',
+  'qatar':'QA',
+  'romania':'RO','russia':'RU','rwanda':'RW',
+  'saudi arabia':'SA','serbia':'RS','singapore':'SG','slovakia':'SK','slovenia':'SI','south africa':'ZA','south korea':'KR','spain':'ES','sri lanka':'LK','sweden':'SE','switzerland':'CH',
+  'taiwan':'TW','thailand':'TH','tunisia':'TN','turkey':'TR','türkiye':'TR',
+  'ukraine':'UA','united arab emirates':'AE','united kingdom':'GB','uk':'GB','united states':'US','united states of america':'US','usa':'US','u.s.a.':'US','uruguay':'UY','uzbekistan':'UZ',
+  'venezuela':'VE','vietnam':'VN',
+  'yemen':'YE','zambia':'ZM','zimbabwe':'ZW'
+};
+function countryCode(t){if(/^[A-Za-z]{2}$/.test(t?.countryCode||''))return t.countryCode.toUpperCase();const parts=String(t?.country||t?.location||'').split(',').map(v=>v.trim()).filter(Boolean);const candidates=[t?.country,...parts].filter(Boolean);for(const candidate of candidates){const code=COUNTRY_CODES[candidate.toLowerCase()];if(code)return code}return ''}
+function countryFlag(t){const code=countryCode(t);return code?[...code.toUpperCase()].map(c=>String.fromCodePoint(127397+c.charCodeAt())).join(''):''}
 function stayLabel(t){if(!t.startDate&&!t.endDate)return'';const start=t.startDate?new Date(`${t.startDate}T00:00:00`):null,end=t.endDate?new Date(`${t.endDate}T00:00:00`):null;
   const date=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
   let label=start&&end?`${date(start)} – ${date(end)}`:start?`From ${date(start)}`:`Until ${date(end)}`;
@@ -119,7 +146,15 @@ onAuthStateChanged(auth,async u=>{user=u;showAuth(false);$('#authBtn').textConte
   }catch(err){console.error(err);$('#panel').innerHTML='<h2>Setup needed</h2><p class="mut">Could not reach Firebase. Check config.js and the README. <br><small>'+esc(err.message)+'</small></p>'}
 });
 async function load(){const s=await getDocs(query(collection(db,'journeys',jid,'trips'),orderBy('createdAt')));
-  trips=s.docs.map((d,i)=>({id:d.id,...d.data(),order:Number.isFinite(d.data().order)?d.data().order:i})).sort((a,b)=>a.order-b.order);draw()}
+  trips=s.docs.map((d,i)=>({id:d.id,...d.data(),order:Number.isFinite(d.data().order)?d.data().order:i})).sort((a,b)=>a.order-b.order);
+  resolveMissingCountries();draw()}
+
+async function resolveMissingCountries(){const unresolved=trips.filter(t=>!t.isHome&&!t.parentStopId&&!countryCode(t)&&Number.isFinite(t.lat)&&Number.isFinite(t.lng));
+  await Promise.all(unresolved.slice(0,20).map(async t=>{
+    try{const r=await(await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=3&lat=${t.lat}&lon=${t.lng}`)).json();
+      if(r.address?.country_code){t.country=r.address.country||'';t.countryCode=r.address.country_code.toUpperCase();draw()}}
+    catch{}}));
+}
 
 // ---- Map drawing ----
 function arc(a,b,n=64){const r=Math.PI/180,p1=a.lat*r,l1=a.lng*r,p2=b.lat*r,l2=b.lng*r;
@@ -159,8 +194,8 @@ function shift(on){$('#map').classList.toggle('shift',on);setTimeout(()=>map.inv
 function list(){selected=null;shift(true);const p=$('#panel'),tripIds=new Set(trips.map(t=>t.id)),roots=trips.filter(t=>!t.parentStopId||!tripIds.has(t.parentStopId)),children=trips.filter(t=>t.parentStopId&&tripIds.has(t.parentStopId)),visible=[];
   roots.forEach(parent=>{visible.push(parent);if(expandedStops.has(parent.id))visible.push(...children.filter(t=>t.parentStopId===parent.id))});
   const canDrag=owner&&visible.length===trips.length;
-  const row=(t,i,isNested)=>{const image=coverPhoto(t),childCount=children.filter(c=>c.parentStopId===t.id).length,extra=[stayLabel(t),t.photos?.length?`${t.photos.length} photo${t.photos.length===1?'':'s'}`:''].filter(Boolean).join(' · ');
-    return `<div class="trip-row ${isNested?'nested':''}" data-trip-id="${esc(t.id)}"><div class="trip-card">${canDrag?`<button type="button" class="drag-handle" aria-label="Drag ${esc(t.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button class="item" data-id="${esc(t.id)}"><span class="stop-icon ${image?'':'stop-icon-fallback'}">${image?`<img class="stop-icon" src="${esc(image)}" alt="">`:t.isHome?'🏠':'📍'}</span><span><b>${esc(t.location)}</b><br><small>${t.isHome?'Home – where it all began':isNested?'Sub-stop':'Stop'}${extra?`<br><span class="trip-extra">${esc(extra)}</span>`:''}</small></span></button>${childCount?`<div class="trip-actions"><button type="button" data-expand="${esc(t.id)}" aria-label="${expandedStops.has(t.id)?'Collapse':'Expand'} ${esc(t.location)}">${expandedStops.has(t.id)?'▾':'▸'}</button></div>`:''}</div></div>`};
+  const row=(t,i,isNested)=>{const image=coverPhoto(t),flag=!isNested&&!t.isHome&&!image?countryFlag(t):'',childCount=children.filter(c=>c.parentStopId===t.id).length,extra=[stayLabel(t),t.photos?.length?`${t.photos.length} photo${t.photos.length===1?'':'s'}`:''].filter(Boolean).join(' · ');
+    return `<div class="trip-row ${isNested?'nested':''}" data-trip-id="${esc(t.id)}"><div class="trip-card">${canDrag?`<button type="button" class="drag-handle" aria-label="Drag ${esc(t.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button class="item" data-id="${esc(t.id)}"><span class="stop-icon ${image||flag?'':'stop-icon-fallback'}">${image?`<img class="stop-icon" src="${esc(image)}" alt="">`:flag?`<span class="stop-icon" role="img" aria-label="${esc(t.country||t.location+' flag')}" style="display:grid;place-items:center;font-size:28px">${flag}</span>`:t.isHome?'🏠':'📍'}</span><span><b>${esc(t.location)}</b><br><small>${t.isHome?'Home – where it all began':isNested?'Sub-stop':'Stop'}${extra?`<br><span class="trip-extra">${esc(extra)}</span>`:''}</small></span></button>${childCount?`<div class="trip-actions"><button type="button" data-expand="${esc(t.id)}" aria-label="${expandedStops.has(t.id)?'Collapse':'Expand'} ${esc(t.location)}">${expandedStops.has(t.id)?'▾':'▸'}</button></div>`:''}</div></div>`};
   let html=`<h2>${esc($('#title').textContent)}</h2><p class="mut">${trips.length?trips.length+' stop'+(trips.length>1?'s':''):''}</p>`;
   if(trips.length){let prior=null,index=0;roots.forEach(parent=>{if(prior)html+=connectorMarkup(prior,parent);html+=row(parent,index++,false);prior=parent;
       if(expandedStops.has(parent.id))children.filter(t=>t.parentStopId===parent.id).forEach(child=>{html+=connectorMarkup(prior,child);html+=row(child,index++,true);prior=child})});
@@ -204,12 +239,14 @@ $('#lightbox').onclick=e=>{if(e.target===$('#lightbox'))$('#lightbox').classList
 document.addEventListener('keydown',e=>{if(!$('#lightbox').classList.contains('show'))return;if(e.key==='Escape')$('#lightbox').classList.remove('show');if(e.key==='ArrowLeft')moveLightboxPhoto(-1);if(e.key==='ArrowRight')moveLightboxPhoto(1)});
 
 let pick=null,tmp=null;
-function setPick(lat,lng,label){pick={lat,lng};tmp&&map.removeLayer(tmp);tmp=L.marker([lat,lng]).addTo(map);if(label)$('#loc').value=label;map.flyTo([lat,lng],Math.max(map.getZoom(),6))}
+function setPick(lat,lng,label,country=''){pick={lat,lng,country,countryCode:countryCode({country})};tmp&&map.removeLayer(tmp);tmp=L.marker([lat,lng]).addTo(map);if(label)$('#loc').value=label;map.flyTo([lat,lng],Math.max(map.getZoom(),6))}
 map.on('click',async e=>{if(!$('#loc'))return;setPick(e.latlng.lat,e.latlng.lng);
   try{const r=await(await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${e.latlng.lat}&lon=${e.latlng.lng}`)).json();
-    $('#loc').value=r.address?[r.address.city||r.address.town||r.address.village||r.address.county,r.address.country].filter(Boolean).join(', '):'Dropped pin'}catch{$('#loc').value='Dropped pin'}});
+    const label=r.address?[r.address.city||r.address.town||r.address.village||r.address.county,r.address.country].filter(Boolean).join(', '):'Dropped pin';
+    $('#loc').value=label;
+    pick.country=r.address?.country||'';pick.countryCode=r.address?.country_code?.toUpperCase()||countryCode({country:pick.country})}catch{$('#loc').value='Dropped pin'}});
 function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'plane';let photos=(t?.photos||[]).map(photoInfo).filter(p=>p.url).map(p=>({...p,file:null,preview:p.url}));
-  pick=t?{lat:t.lat,lng:t.lng}:null;shift(true);
+  pick=t?{lat:t.lat,lng:t.lng,country:t.country||'',countryCode:t.countryCode||''}:null;shift(true);
   const p=$('#panel');
   p.innerHTML=`<h2>${t?'Edit':isHome?'Set your home':'Add a trip'}</h2>
   ${isHome?'':`<label>Arrived by</label><div class="modes">${Object.entries(ICON).map(([k,v])=>`<button type="button" data-m="${k}" title="${k}">${v}</button>`).join('')}</div>`}
@@ -229,9 +266,9 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
     $('#th').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{const [removed]=photoItems.splice(+button.dataset.remove,1);if(removed.file)URL.revokeObjectURL(removed.preview);if(!photoItems.some(photo=>photo.cover)&&photoItems.length)photoItems[0].cover=true;paintTh()})};paintTh();
   $('#addPh').onclick=()=>$('#file').click();$('#file').onchange=e=>{[...e.target.files].forEach(file=>photoItems.push({url:'',caption:'',cover:false,file,preview:URL.createObjectURL(file)}));paintTh();e.target.value=''};
   const search=async()=>{const q=$('#loc').value.trim();if(!q)return;
-    try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&q='+encodeURIComponent(q))).json();
+    try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&q='+encodeURIComponent(q))).json();
       $('#hits').innerHTML=r.length?r.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.display_name)}</button>`).join(''):'<small class="mut">No results</small>';
-      $('#hits').querySelectorAll('button').forEach(b=>b.onclick=()=>{const x=r[+b.dataset.i];setPick(+x.lat,+x.lon,x.display_name.split(',').slice(0,1).concat(x.display_name.split(',').slice(-1)).join(',').trim());$('#hits').innerHTML=''})}
+      $('#hits').querySelectorAll('button').forEach(b=>b.onclick=()=>{const x=r[+b.dataset.i];const country=x.address?.country||x.display_name.split(',').map(v=>v.trim()).at(-1)||'';setPick(+x.lat,+x.lon,x.display_name.split(',').slice(0,1).concat(country).join(', ').trim(),country);if(x.address?.country_code)pick.countryCode=x.address.country_code.toUpperCase();$('#hits').innerHTML=''})}
     catch{$('#hits').innerHTML='<small class="mut">Search failed</small>'}};
   $('#go').onclick=search;$('#loc').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search()}};
   $('#cancel').onclick=()=>{tmp&&map.removeLayer(tmp);tmp=null;t?detail(t.id):list()};
@@ -242,6 +279,7 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
     try{const savedPhotos=[];for(let i=0;i<photoItems.length;i++){const photo=photoItems[i];let url=photo.url;if(photo.file){$('#save').textContent=`Uploading photos…`;url=await upload(photo.file)}savedPhotos.push({url,caption:photo.caption.trim(),cover:photo.cover})}
       if(savedPhotos.length&&!savedPhotos.some(photo=>photo.cover))savedPhotos[0].cover=true;
       const data={location:$('#loc').value.trim(),lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:savedPhotos,mode:isHome?null:mode,isHome,
+        country:pick.country||t?.country||'',countryCode:pick.countryCode||t?.countryCode||'',
         parentStopId:isHome?null:($('#parent').value||null),startDate:$('#startDate').value||null,endDate:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
       if(t)await updateDoc(doc(db,'journeys',jid,'trips',t.id),data);else await addDoc(collection(db,'journeys',jid,'trips'),{...data,createdAt:Date.now(),order:trips.reduce((max,trip)=>Math.max(max,trip.order),-1)+1});
       tmp&&map.removeLayer(tmp);tmp=null;photoItems.forEach(photo=>photo.file&&URL.revokeObjectURL(photo.preview));if(data.parentStopId)expandedStops.add(data.parentStopId);await load();toast('Saved')}
