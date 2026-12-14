@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html lang="en-GB"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hopgood Travel Journal</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧭</text></svg>">
@@ -95,7 +95,7 @@ function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';se
 const photoInfo=p=>typeof p==='string'?{url:p,caption:'',cover:false}:{url:p?.url||'',caption:p?.caption||'',cover:!!p?.cover};
 function coverPhoto(t){const photos=(t.photos||[]).map(photoInfo);return photos.find(p=>p.cover)?.url||photos[0]?.url||''}
 function stayLabel(t){if(!t.startDate&&!t.endDate)return'';const start=t.startDate?new Date(`${t.startDate}T00:00:00`):null,end=t.endDate?new Date(`${t.endDate}T00:00:00`):null;
-  const date=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:d.getFullYear()!==new Date().getFullYear()?'numeric':undefined});
+  const date=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
   let label=start&&end?`${date(start)} – ${date(end)}`:start?`From ${date(start)}`:`Until ${date(end)}`;
   if(start&&end){const nights=Math.max(0,Math.round((end-start)/86400000));label+=` · ${nights===0?'1 day':`${nights} night${nights===1?'':'s'}`}`}
   return label}
@@ -215,7 +215,7 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
   ${isHome?'':`<label>Arrived by</label><div class="modes">${Object.entries(ICON).map(([k,v])=>`<button type="button" data-m="${k}" title="${k}">${v}</button>`).join('')}</div>`}
   <label>Location</label><div class="row"><input type="text" id="loc" placeholder="Search a place, or click the map" value="${esc(t?.location)}"><button type="button" id="go" style="flex:0">Search</button></div><div class="hits" id="hits"></div>
   ${!isHome?`<label>Country / main stop</label><select id="parent" style="width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff"><option value="">Top-level stop</option>${trips.filter(x=>!x.parentStopId&&!x.isHome&&x.id!==t?.id).map(x=>`<option value="${esc(x.id)}" ${x.id===t?.parentStopId?'selected':''}>${esc(x.location)}</option>`).join('')}</select>`:''}
-  <label>Travel dates</label><div class="date-fields"><div><small class="mut">Arrival</small><input type="date" id="startDate" value="${esc(t?.startDate||'')}"></div><div><small class="mut">Departure</small><input type="date" id="endDate" value="${esc(t?.endDate||'')}"></div></div>
+  <label>Travel dates</label><div class="date-fields"><div><small class="mut">Arrival</small><input type="date" lang="en-GB" id="startDate" value="${esc(t?.startDate||'')}"></div><div><small class="mut">Departure</small><input type="date" lang="en-GB" id="endDate" value="${esc(t?.endDate||'')}"></div></div>
   ${!isHome?`<label>Travel time to this stop</label><input type="text" id="travelDuration" placeholder="e.g. 2h 15m" value="${esc(t?.travelDuration||'')}">`:''}
   <label>Photos</label><button type="button" id="addPh">📷 Add photos</button><input type="file" id="file" accept="image/*" multiple hidden><div id="th"></div>
   <label>Description</label><textarea id="desc" placeholder="What happened here?">${esc(t?.description)}</textarea>
