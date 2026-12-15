@@ -39,8 +39,8 @@ Browsers can't safely hold R2 secrets, so a tiny Worker sits in front of the buc
 
 ## Using it
 - Sign up, then set your **Home** location – that's where the journey starts.
-- **Add trip**: pick transport, search a place (or click the map), add travel dates, photos and a description. Give photos optional captions and choose a cover image; photos open in a carousel and full-screen viewer.
-- Add a stop as a nested stop under a top-level country/main stop, then expand or collapse that group in the itinerary. Edit a nested stop and choose **Top-level stop** to unnest it.
+- **Add trip**: pick transport, search a place (or click the map), add travel dates, photos and a description. Give photos optional captions; only locations can select a cover image. Photos open in a carousel and full-screen viewer.
+- Add countries as top-level stops and add places visited within a country as **Locations** from that country's details. Drag the handles to reorder countries or locations; the map follows the same order. Country stops display their flags in the itinerary.
 - The itinerary shows travel connectors (including the selected arrival mode and optional travel time), date ranges and length of stay. A cover photo is used as the stop thumbnail when available.
 - Each trip is joined to the previous one with a line and a transport icon.
 - Drag the three-line handle beside a saved trip to change its order and update the route.

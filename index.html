@@ -38,10 +38,14 @@ textarea{min-height:110px;resize:vertical}
 .hits button{display:block;width:100%;text-align:left;margin-top:4px;font-size:13px}
 .stop-icon{width:42px;height:42px;flex:none;border-radius:7px;object-fit:cover}.stop-icon-fallback{display:grid;place-items:center;background:var(--bg);font-size:22px}
 .trip-row{display:block;margin:0;padding:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.stop-group{margin-bottom:8px}
+.stop-group>.trip-row{margin-bottom:0}
 .trip-card{display:flex;align-items:stretch;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
 .trip-card .item{flex:1;min-width:0;margin:0;border:0;border-radius:0;padding:8px}
 .trip-card .drag-handle+.item{border-left:1px solid var(--line)}
 .trip-row.nested{margin-left:18px}.trip-row.nested .trip-card{border-left:3px solid #bdd2ca}
+.location-list{margin:8px 0}.location-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.location-row .drag-handle{min-height:38px}.location-row .item{flex:1;margin:0}
 .trip-extra{font-size:11px;color:var(--mut)}
 .trip-actions{display:flex;align-items:center;gap:2px;padding:0 5px}
 .trip-actions button{border:0;background:transparent;padding:4px;color:var(--mut)}
@@ -148,6 +152,11 @@ onAuthStateChanged(auth,async u=>{user=u;showAuth(false);$('#authBtn').textConte
 async function load(){const s=await getDocs(query(collection(db,'journeys',jid,'trips'),orderBy('createdAt')));
   trips=s.docs.map((d,i)=>({id:d.id,...d.data(),order:Number.isFinite(d.data().order)?d.data().order:i})).sort((a,b)=>a.order-b.order);
   resolveMissingCountries();draw()}
+function orderedTrips(){
+  const byId=new Map(trips.map(t=>[t.id,t]));
+  const roots=trips.filter(t=>!t.parentStopId||!byId.has(t.parentStopId)).sort((a,b)=>a.order-b.order);
+  return roots.flatMap(root=>[root,...trips.filter(t=>t.parentStopId===root.id).sort((a,b)=>a.order-b.order)]);
+}
 
 async function resolveMissingCountries(){const unresolved=trips.filter(t=>!t.isHome&&!t.parentStopId&&!countryCode(t)&&Number.isFinite(t.lat)&&Number.isFinite(t.lng));
   await Promise.all(unresolved.slice(0,20).map(async t=>{
@@ -178,7 +187,7 @@ function draw(){layer.clearLayers();
   $('#badge').textContent=journey&&!owner?'👁 View only':'';
   $('#addBtn').hidden=!owner;$('#shareBtn').hidden=!owner;
   const mapTrips=[];
-  trips.forEach(t=>{const previous=mapTrips[mapTrips.length-1],lng=previous?t.lng+360*Math.round((previous.lng-t.lng)/360):t.lng;mapTrips.push({...t,lng})});
+  orderedTrips().forEach(t=>{const previous=mapTrips[mapTrips.length-1],lng=previous?t.lng+360*Math.round((previous.lng-t.lng)/360):t.lng;mapTrips.push({...t,lng})});
   mapTrips.forEach((t,i)=>{
     L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,28],html:`<div class="pin ${t.isHome?'home':''}"><span>${t.isHome?'🏠':i}</span></div>`})})
       .on('click',()=>detail(t.id)).bindTooltip(esc(t.location)).addTo(layer);
@@ -191,41 +200,57 @@ function draw(){layer.clearLayers();
 
 // ---- Panel views ----
 function shift(on){$('#map').classList.toggle('shift',on);setTimeout(()=>map.invalidateSize(),50)}
-function list(){selected=null;shift(true);const p=$('#panel'),tripIds=new Set(trips.map(t=>t.id)),roots=trips.filter(t=>!t.parentStopId||!tripIds.has(t.parentStopId)),children=trips.filter(t=>t.parentStopId&&tripIds.has(t.parentStopId)),visible=[];
-  roots.forEach(parent=>{visible.push(parent);if(expandedStops.has(parent.id))visible.push(...children.filter(t=>t.parentStopId===parent.id))});
-  const canDrag=owner&&visible.length===trips.length;
-  const row=(t,i,isNested)=>{const image=coverPhoto(t),flag=!isNested&&!t.isHome&&!image?countryFlag(t):'',childCount=children.filter(c=>c.parentStopId===t.id).length,extra=[stayLabel(t),t.photos?.length?`${t.photos.length} photo${t.photos.length===1?'':'s'}`:''].filter(Boolean).join(' · ');
-    return `<div class="trip-row ${isNested?'nested':''}" data-trip-id="${esc(t.id)}"><div class="trip-card">${canDrag?`<button type="button" class="drag-handle" aria-label="Drag ${esc(t.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button class="item" data-id="${esc(t.id)}"><span class="stop-icon ${image||flag?'':'stop-icon-fallback'}">${image?`<img class="stop-icon" src="${esc(image)}" alt="">`:flag?`<span class="stop-icon" role="img" aria-label="${esc(t.country||t.location+' flag')}" style="display:grid;place-items:center;font-size:28px">${flag}</span>`:t.isHome?'🏠':'📍'}</span><span><b>${esc(t.location)}</b><br><small>${t.isHome?'Home – where it all began':isNested?'Sub-stop':'Stop'}${extra?`<br><span class="trip-extra">${esc(extra)}</span>`:''}</small></span></button>${childCount?`<div class="trip-actions"><button type="button" data-expand="${esc(t.id)}" aria-label="${expandedStops.has(t.id)?'Collapse':'Expand'} ${esc(t.location)}">${expandedStops.has(t.id)?'▾':'▸'}</button></div>`:''}</div></div>`};
-  let html=`<h2>${esc($('#title').textContent)}</h2><p class="mut">${trips.length?trips.length+' stop'+(trips.length>1?'s':''):''}</p>`;
-  if(trips.length){let prior=null,index=0;roots.forEach(parent=>{if(prior)html+=connectorMarkup(prior,parent);html+=row(parent,index++,false);prior=parent;
-      if(expandedStops.has(parent.id))children.filter(t=>t.parentStopId===parent.id).forEach(child=>{html+=connectorMarkup(prior,child);html+=row(child,index++,true);prior=child})});
+function list(){selected=null;shift(true);const p=$('#panel'),tripIds=new Set(trips.map(t=>t.id)),roots=trips.filter(t=>!t.parentStopId||!tripIds.has(t.parentStopId)).sort((a,b)=>a.order-b.order),children=trips.filter(t=>t.parentStopId&&tripIds.has(t.parentStopId));
+  const row=(t,isNested)=>{const image=isNested?coverPhoto(t):'',flag=!isNested&&!t.isHome?countryFlag(t):'',childCount=children.filter(c=>c.parentStopId===t.id).length,extra=[stayLabel(t),isNested&&t.photos?.length?`${t.photos.length} photo${t.photos.length===1?'':'s'}`:''].filter(Boolean).join(' · ');
+    return `<div class="trip-row ${isNested?'nested':''}" data-trip-id="${esc(t.id)}"><div class="trip-card">${owner?`<button type="button" class="drag-handle" aria-label="Drag ${esc(t.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button class="item" data-id="${esc(t.id)}"><span class="stop-icon ${image||flag?'':'stop-icon-fallback'}">${image?`<img class="stop-icon" src="${esc(image)}" alt="">`:flag?`<span class="stop-icon" role="img" aria-label="${esc(t.country||t.location+' flag')}" style="display:grid;place-items:center;font-size:28px">${flag}</span>`:t.isHome?'🏠':'📍'}</span><span><b>${esc(t.location)}</b>${extra?`<br><small class="trip-extra">${esc(extra)}</small>`:''}</span></button>${childCount?`<div class="trip-actions"><button type="button" data-expand="${esc(t.id)}" aria-label="${expandedStops.has(t.id)?'Collapse':'Expand'} ${esc(t.location)}">${expandedStops.has(t.id)?'▾':'▸'}</button></div>`:''}</div></div>`};
+  let html=trips.length?`<p class="mut">${trips.length} stop${trips.length===1?'':'s'}</p>`:'';
+  if(trips.length){let prior=null;roots.forEach(parent=>{if(prior)html+=connectorMarkup(prior,parent);html+=`<div class="stop-group" data-group-id="${esc(parent.id)}">${row(parent,false)}`;
+      if(expandedStops.has(parent.id))children.filter(t=>t.parentStopId===parent.id).sort((a,b)=>a.order-b.order).forEach(child=>{html+=row(child,true)});
+      html+='</div>';prior=parent});
+    if(owner)html+='<button class="primary" id="addStopBtn" style="width:100%;margin-top:8px">＋ Add stop</button>';
     p.innerHTML=html}
   else p.innerHTML=html+(owner?'<p>Welcome! Start by setting your <b>Home</b> location – this is where your journey begins.</p><button class="primary" id="startBtn">🏠 Set home</button>':'<p class="mut">No trips yet.</p>');
   p.querySelectorAll('.item').forEach(b=>b.onclick=()=>detail(b.dataset.id));
   p.querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>{const id=b.dataset.expand;expandedStops.has(id)?expandedStops.delete(id):expandedStops.add(id);list()});
-  const placeRow=(row,under,y)=>{const bounds=under.getBoundingClientRect();under.parentNode.insertBefore(row,y<bounds.top+bounds.height/2?under:under.nextSibling)};
-  const saveVisibleOrder=async()=>{const reordered=[...p.querySelectorAll('.trip-row')].map(r=>trips.find(t=>t.id===r.dataset.tripId));
-    if(reordered.length===trips.length&&reordered.some((t,i)=>t!==trips[i]))await saveTripOrder(reordered)};
-  let draggingRow=null,dragPointerId=null;
-  p.onpointerdown=e=>{const handle=e.target.closest('.drag-handle');if(!handle||e.button!==0)return;e.preventDefault();draggingRow=handle.closest('.trip-row');dragPointerId=e.pointerId;draggingRow.classList.add('dragging');p.setPointerCapture(e.pointerId)};
-  p.onpointermove=e=>{if(e.pointerId!==dragPointerId||!draggingRow)return;const under=document.elementFromPoint(e.clientX,e.clientY)?.closest('.trip-row');
-    if(!under||under===draggingRow)return;placeRow(draggingRow,under,e.clientY)};
-  p.onpointerup=async e=>{if(e.pointerId!==dragPointerId||!draggingRow)return;if(p.hasPointerCapture(e.pointerId))p.releasePointerCapture(e.pointerId);
-    draggingRow.classList.remove('dragging');draggingRow=null;dragPointerId=null;await saveVisibleOrder()};
-  p.onpointercancel=e=>{if(e.pointerId!==dragPointerId||!draggingRow)return;draggingRow.classList.remove('dragging');draggingRow=null;dragPointerId=null};
-  $('#startBtn')&&($('#startBtn').onclick=()=>form())}
+  const saveVisibleOrder=async()=>{const reordered=[],baseline=orderedTrips();
+    p.querySelectorAll('.stop-group').forEach(group=>{const id=group.dataset.groupId,parent=trips.find(t=>t.id===id),childrenInGroup=baseline.filter(t=>t.parentStopId===id);
+      if(expandedStops.has(id)){const visible=[...group.querySelectorAll('.trip-row.nested')].map(r=>trips.find(t=>t.id===r.dataset.tripId));reordered.push(parent,...visible)}
+      else reordered.push(parent,...childrenInGroup)});
+    if(reordered.length===trips.length&&reordered.some((t,i)=>t.id!==baseline[i]?.id))await saveTripOrder(reordered)};
+  let dragging=null,dragPointerId=null,dragKind=null;
+  p.onpointerdown=e=>{const handle=e.target.closest('.drag-handle');if(!handle||e.button!==0)return;e.preventDefault();const row=handle.closest('.trip-row');dragKind=row.classList.contains('nested')?'location':'group';dragging=dragKind==='group'?row.closest('.stop-group'):row;dragPointerId=e.pointerId;dragging.classList.add('dragging');p.setPointerCapture(e.pointerId)};
+  p.onpointermove=e=>{if(e.pointerId!==dragPointerId||!dragging)return;const selector=dragKind==='group'?'.stop-group':'.trip-row.nested';const under=document.elementFromPoint(e.clientX,e.clientY)?.closest(selector);
+    if(!under||under===dragging||(dragKind==='location'&&under.parentElement!==dragging.parentElement))return;placeRow(dragging,under,e.clientY)};
+  p.onpointerup=async e=>{if(e.pointerId!==dragPointerId||!dragging)return;if(p.hasPointerCapture(e.pointerId))p.releasePointerCapture(e.pointerId);
+    dragging.classList.remove('dragging');dragging=null;dragPointerId=null;dragKind=null;await saveVisibleOrder()};
+  p.onpointercancel=e=>{if(e.pointerId!==dragPointerId||!dragging)return;dragging.classList.remove('dragging');dragging=null;dragPointerId=null;dragKind=null};
+  $('#startBtn')&&($('#startBtn').onclick=()=>form());$('#addStopBtn')&&($('#addStopBtn').onclick=()=>form())}
 function connectorMarkup(from,to){return `<div class="connector">${ICON[to.mode]||'➜'} ${esc(from.location)} → ${esc(to.location)}${to.travelDuration?` · ${esc(to.travelDuration)}`:''}</div>`}
+function placeRow(row,under,y){const bounds=under.getBoundingClientRect();under.parentNode.insertBefore(row,y<bounds.top+bounds.height/2?under:under.nextSibling)}
 async function saveTripOrder(reordered){const batch=writeBatch(db);
   reordered.forEach((trip,order)=>batch.update(doc(db,'journeys',jid,'trips',trip.id),{order}));
   try{await batch.commit();trips=reordered.map((trip,order)=>({...trip,order}));draw()}
   catch(err){console.error(err);list();toast('Could not reorder trips: '+err.message)}}
-function detail(id){const t=trips.find(x=>x.id===id);if(!t)return;const lng=t.lng+360*Math.round((map.getCenter().lng-t.lng)/360);selected=id;activePhotos=(t.photos||[]).map(photoInfo).filter(p=>p.url);activePhotoIndex=Math.max(0,activePhotos.findIndex(p=>p.cover));shift(true);map.flyTo([t.lat,lng],Math.max(map.getZoom(),5));
+function detail(id){const t=trips.find(x=>x.id===id);if(!t)return;const lng=t.lng+360*Math.round((map.getCenter().lng-t.lng)/360);selected=id;activePhotos=(t.photos||[]).map(photoInfo).filter(p=>p.url);activePhotoIndex=t.parentStopId?Math.max(0,activePhotos.findIndex(p=>p.cover)):0;shift(true);map.flyTo([t.lat,lng],Math.max(map.getZoom(),5));
+  const locations=trips.filter(x=>x.parentStopId===id).sort((a,b)=>a.order-b.order);
+  const locationRows=locations.map(location=>`<div class="location-row" data-location-id="${esc(location.id)}">${owner?`<button type="button" class="drag-handle" aria-label="Drag ${esc(location.location)} to reorder" title="Drag to reorder">☰</button>`:''}<button type="button" class="item" data-location="${esc(location.id)}"><span>${esc(location.location)}</span>${stayLabel(location)?`<small class="trip-extra">${esc(stayLabel(location))}</small>`:''}</button></div>`).join('');
   $('#panel').innerHTML=`<button id="back">← All stops</button><h2 style="margin-top:14px">${t.isHome?'🏠 ':ICON[t.mode]||'📍 '}${esc(t.location)}</h2>
-  <p class="mut">${t.isHome?'Home – start of the journey':t.parentStopId?`Sub-stop in ${esc(trips.find(x=>x.id===t.parentStopId)?.location||'journey')}`:'Arrived by '+esc(t.mode||'')}${stayLabel(t)?` · ${esc(stayLabel(t))}`:''}</p>
+  ${stayLabel(t)?`<p class="mut">${esc(stayLabel(t))}</p>`:''}
   ${activePhotos.length?`<div class="gallery"><img id="galleryImg" src="${esc(activePhotos[activePhotoIndex].url)}" alt="${esc(activePhotos[activePhotoIndex].caption||t.location)}" loading="lazy">${activePhotos.length>1?`<div class="gallery-controls"><button id="photoPrev" aria-label="Previous photo">‹</button><button id="photoNext" aria-label="Next photo">›</button></div><div class="gallery-count" id="galleryCount"></div>`:''}</div><div class="gallery-caption" id="galleryCaption"></div>`:''}
   <p style="white-space:pre-wrap">${esc(t.description||'')}</p>
-  ${owner?'<div class="right"><button id="edit">Edit</button><button class="danger" id="del">Delete</button></div>':''}`;
+  ${!t.parentStopId&&!t.isHome?`<h3 style="margin-top:18px">Locations</h3><div class="location-list">${locationRows||'<p class="mut">No locations yet.</p>'}</div>${owner?'<button class="primary" id="addLocation" style="width:100%">＋ Add location</button>':''}`:''}
+  ${owner?'<div class="right" style="margin-top:28px"><button id="edit">Edit</button><button class="danger" id="del">Delete</button></div>':''}`;
   $('#back').onclick=list;
+  $('#panel').querySelectorAll('[data-location]').forEach(button=>button.onclick=()=>detail(button.dataset.location));
+  if($('#addLocation'))$('#addLocation').onclick=()=>form(null,id);
+  let draggedLocation=null,dragPointerId=null;
+  $('#panel').onpointerdown=e=>{const handle=e.target.closest('.location-row .drag-handle');if(!handle||e.button!==0)return;e.preventDefault();draggedLocation=handle.closest('.location-row');dragPointerId=e.pointerId;draggedLocation.classList.add('dragging');$('#panel').setPointerCapture(e.pointerId)};
+  $('#panel').onpointermove=e=>{if(e.pointerId!==dragPointerId||!draggedLocation)return;const under=document.elementFromPoint(e.clientX,e.clientY)?.closest('.location-row');if(!under||under===draggedLocation)return;placeRow(draggedLocation,under,e.clientY)};
+  $('#panel').onpointerup=async e=>{if(e.pointerId!==dragPointerId||!draggedLocation)return;if($('#panel').hasPointerCapture(e.pointerId))$('#panel').releasePointerCapture(e.pointerId);draggedLocation.classList.remove('dragging');draggedLocation=null;dragPointerId=null;
+    const reorderedIds=[...$('#panel').querySelectorAll('.location-row')].map(row=>row.dataset.locationId),baseline=orderedTrips(),nextChild=locations.slice().sort((a,b)=>a.order-b.order);let index=0;
+    const reordered=baseline.map(trip=>trip.parentStopId===id?trips.find(x=>x.id===reorderedIds[index++])||trip:trip);
+    if(nextChild.some((trip,i)=>trip.id!==reorderedIds[i])){await saveTripOrder(reordered);detail(id)}};
+  $('#panel').onpointercancel=e=>{if(e.pointerId!==dragPointerId||!draggedLocation)return;draggedLocation.classList.remove('dragging');draggedLocation=null;dragPointerId=null};
   const showPhoto=()=>{if(!activePhotos.length)return;$('#galleryImg').src=activePhotos[activePhotoIndex].url;$('#galleryImg').alt=activePhotos[activePhotoIndex].caption||t.location;$('#galleryCaption').textContent=activePhotos[activePhotoIndex].caption;$('#galleryCount')&&($('#galleryCount').textContent=`${activePhotoIndex+1} / ${activePhotos.length}`)};
   if($('#galleryImg')){let touchStart=null,suppressPhotoClick=false;$('#galleryImg').onclick=()=>{if(suppressPhotoClick){suppressPhotoClick=false;return}openLightbox()};$('#galleryImg').onpointerdown=e=>{touchStart=e.clientX};$('#galleryImg').onpointerup=e=>{if(touchStart===null)return;const delta=e.clientX-touchStart;touchStart=null;if(Math.abs(delta)<45)return;activePhotoIndex=(activePhotoIndex+(delta<0?1:-1)+activePhotos.length)%activePhotos.length;showPhoto();suppressPhotoClick=true;setTimeout(()=>suppressPhotoClick=false,0)}}
   $('#photoPrev')&&($('#photoPrev').onclick=()=>{activePhotoIndex=(activePhotoIndex+activePhotos.length-1)%activePhotos.length;showPhoto()});
@@ -245,7 +270,7 @@ map.on('click',async e=>{if(!$('#loc'))return;setPick(e.latlng.lat,e.latlng.lng)
     const label=r.address?[r.address.city||r.address.town||r.address.village||r.address.county,r.address.country].filter(Boolean).join(', '):'Dropped pin';
     $('#loc').value=label;
     pick.country=r.address?.country||'';pick.countryCode=r.address?.country_code?.toUpperCase()||countryCode({country:pick.country})}catch{$('#loc').value='Dropped pin'}});
-function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'plane';let photos=(t?.photos||[]).map(photoInfo).filter(p=>p.url).map(p=>({...p,file:null,preview:p.url}));
+function form(t,parentId=null){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'plane';let photos=(t&&!t.isHome?t.photos||[]:[]).map(photoInfo).filter(p=>p.url).map(p=>({...p,file:null,preview:p.url}));
   pick=t?{lat:t.lat,lng:t.lng,country:t.country||'',countryCode:t.countryCode||''}:null;shift(true);
   const p=$('#panel');
   p.innerHTML=`<h2>${t?'Edit':isHome?'Set your home':'Add a trip'}</h2>
@@ -254,17 +279,21 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
   ${!isHome?`<label>Country / main stop</label><select id="parent" style="width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff"><option value="">Top-level stop</option>${trips.filter(x=>!x.parentStopId&&!x.isHome&&x.id!==t?.id).map(x=>`<option value="${esc(x.id)}" ${x.id===t?.parentStopId?'selected':''}>${esc(x.location)}</option>`).join('')}</select>`:''}
   <label>Travel dates</label><div class="date-fields"><div><small class="mut">Arrival</small><input type="date" lang="en-GB" id="startDate" value="${esc(t?.startDate||'')}"></div><div><small class="mut">Departure</small><input type="date" lang="en-GB" id="endDate" value="${esc(t?.endDate||'')}"></div></div>
   ${!isHome?`<label>Travel time to this stop</label><input type="text" id="travelDuration" placeholder="e.g. 2h 15m" value="${esc(t?.travelDuration||'')}">`:''}
-  <label>Photos</label><button type="button" id="addPh">📷 Add photos</button><input type="file" id="file" accept="image/*" multiple hidden><div id="th"></div>
+  ${!isHome?'<div id="photosField"><label>Photos</label><button type="button" id="addPh">📷 Add photos</button><input type="file" id="file" accept="image/*" multiple hidden><div id="th"></div></div>':''}
   <label>Description</label><textarea id="desc" placeholder="What happened here?">${esc(t?.description)}</textarea>
   <div class="err" id="ferr"></div><div class="right"><button id="cancel">Cancel</button><button class="primary" id="save">Save</button></div>`;
   const photoItems=photos;
+  if($('#parent'))$('#parent').value=parentId||t?.parentStopId||'';
   const paintModes=()=>p.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mode)||(b.style.filter=''));
   p.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;paintModes()});paintModes();
-  const paintTh=()=>{$('#th').innerHTML=photoItems.map((photo,i)=>`<div class="photo-editor"><img src="${esc(photo.preview)}" alt=""><input type="text" data-caption="${i}" maxlength="180" aria-label="Photo caption" placeholder="Optional caption" value="${esc(photo.caption)}"><button type="button" data-remove="${i}" aria-label="Remove photo">×</button><button type="button" class="cover ${photo.cover?'on':''}" data-cover="${i}">${photo.cover?'★ Cover photo':'☆ Make cover'}</button></div>`).join('');
+  const paintTh=()=>{if(!$('#th'))return;$('#th').innerHTML=photoItems.map((photo,i)=>`<div class="photo-editor"><img src="${esc(photo.preview)}" alt=""><input type="text" data-caption="${i}" maxlength="180" aria-label="Photo caption" placeholder="Optional caption" value="${esc(photo.caption)}"><button type="button" data-remove="${i}" aria-label="Remove photo">×</button>${$('#parent')?.value?`<button type="button" class="cover ${photo.cover?'on':''}" data-cover="${i}">${photo.cover?'★ Cover photo':'☆ Make cover'}</button>`:''}</div>`).join('');
     $('#th').querySelectorAll('[data-caption]').forEach(input=>input.oninput=()=>{photoItems[+input.dataset.caption].caption=input.value});
     $('#th').querySelectorAll('[data-cover]').forEach(button=>button.onclick=()=>{photoItems.forEach((photo,i)=>photo.cover=i===+button.dataset.cover);paintTh()});
-    $('#th').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{const [removed]=photoItems.splice(+button.dataset.remove,1);if(removed.file)URL.revokeObjectURL(removed.preview);if(!photoItems.some(photo=>photo.cover)&&photoItems.length)photoItems[0].cover=true;paintTh()})};paintTh();
-  $('#addPh').onclick=()=>$('#file').click();$('#file').onchange=e=>{[...e.target.files].forEach(file=>photoItems.push({url:'',caption:'',cover:false,file,preview:URL.createObjectURL(file)}));paintTh();e.target.value=''};
+    $('#th').querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{const [removed]=photoItems.splice(+button.dataset.remove,1);if(removed.file)URL.revokeObjectURL(removed.preview);if($('#parent')?.value&&!photoItems.some(photo=>photo.cover)&&photoItems.length)photoItems[0].cover=true;paintTh()})};
+  if($('#parent'))$('#parent').onchange=paintTh;
+  paintTh();
+  if($('#addPh'))$('#addPh').onclick=()=>$('#file').click();
+  if($('#file'))$('#file').onchange=e=>{[...e.target.files].forEach(file=>photoItems.push({url:'',caption:'',cover:false,file,preview:URL.createObjectURL(file)}));paintTh();e.target.value=''};
   const search=async()=>{const q=$('#loc').value.trim();if(!q)return;
     try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&q='+encodeURIComponent(q))).json();
       $('#hits').innerHTML=r.length?r.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.display_name)}</button>`).join(''):'<small class="mut">No results</small>';
@@ -276,8 +305,8 @@ function form(t){const isHome=t?t.isHome:trips.length===0;let mode=t?.mode||'pla
     if(!pick||!$('#loc').value.trim()){err.textContent='Please choose a location.';return}
     if($('#startDate').value&&$('#endDate').value&&$('#endDate').value<$('#startDate').value){err.textContent='Departure must be on or after arrival.';return}
     $('#save').disabled=true;
-    try{const savedPhotos=[];for(let i=0;i<photoItems.length;i++){const photo=photoItems[i];let url=photo.url;if(photo.file){$('#save').textContent=`Uploading photos…`;url=await upload(photo.file)}savedPhotos.push({url,caption:photo.caption.trim(),cover:photo.cover})}
-      if(savedPhotos.length&&!savedPhotos.some(photo=>photo.cover))savedPhotos[0].cover=true;
+    try{const savedPhotos=[];if(!isHome)for(let i=0;i<photoItems.length;i++){const photo=photoItems[i];let url=photo.url;if(photo.file){$('#save').textContent=`Uploading photos…`;url=await upload(photo.file)}savedPhotos.push({url,caption:photo.caption.trim(),cover:!!$('#parent')?.value&&photo.cover})}
+      if($('#parent')?.value&&savedPhotos.length&&!savedPhotos.some(photo=>photo.cover))savedPhotos[0].cover=true;
       const data={location:$('#loc').value.trim(),lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:savedPhotos,mode:isHome?null:mode,isHome,
         country:pick.country||t?.country||'',countryCode:pick.countryCode||t?.countryCode||'',
         parentStopId:isHome?null:($('#parent').value||null),startDate:$('#startDate').value||null,endDate:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
