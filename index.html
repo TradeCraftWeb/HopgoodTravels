@@ -187,7 +187,7 @@ function draw(){layer.clearLayers();
   $('#badge').textContent=journey&&!owner?'👁 View only':'';
   $('#addBtn').hidden=!owner;$('#shareBtn').hidden=!owner;
   const mapTrips=[];
-  orderedTrips().forEach(t=>{const previous=mapTrips[mapTrips.length-1],lng=previous?t.lng+360*Math.round((previous.lng-t.lng)/360):t.lng;mapTrips.push({...t,lng})});
+  orderedTrips().filter(t=>t.parentStopId&&trips.some(parent=>parent.id===t.parentStopId)).forEach(t=>{const previous=mapTrips[mapTrips.length-1],lng=previous?t.lng+360*Math.round((previous.lng-t.lng)/360):t.lng;mapTrips.push({...t,lng})});
   mapTrips.forEach((t,i)=>{
     L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,28],html:`<div class="pin ${t.isHome?'home':''}"><span>${t.isHome?'🏠':i}</span></div>`})})
       .on('click',()=>detail(t.id)).bindTooltip(esc(t.location)).addTo(layer);
@@ -307,9 +307,13 @@ function form(t,parentId=null){const isHome=t?t.isHome:trips.length===0;let mode
     $('#save').disabled=true;
     try{const savedPhotos=[];if(!isHome)for(let i=0;i<photoItems.length;i++){const photo=photoItems[i];let url=photo.url;if(photo.file){$('#save').textContent=`Uploading photos…`;url=await upload(photo.file)}savedPhotos.push({url,caption:photo.caption.trim(),cover:!!$('#parent')?.value&&photo.cover})}
       if($('#parent')?.value&&savedPhotos.length&&!savedPhotos.some(photo=>photo.cover))savedPhotos[0].cover=true;
-      const data={location:$('#loc').value.trim(),lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:savedPhotos,mode:isHome?null:mode,isHome,
-        country:pick.country||t?.country||'',countryCode:pick.countryCode||t?.countryCode||'',
-        parentStopId:isHome?null:($('#parent').value||null),startDate:$('#startDate').value||null,endDate:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
+      const parentStopId=isHome?null:($('#parent').value||null),enteredLocation=$('#loc').value.trim();
+      const locationParts=enteredLocation.split(',').map(part=>part.trim()).filter(Boolean),lastPart=locationParts.at(-1)||'';
+      const countryName=pick.country||t?.country||(countryCode({location:lastPart})?lastPart:'');
+      if(!isHome&&!parentStopId&&!countryName){err.textContent='Choose a country for a top-level stop.';$('#save').disabled=false;return}
+      const data={location:!isHome&&!parentStopId?countryName:enteredLocation,lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:savedPhotos,mode:isHome?null:mode,isHome,
+        country:countryName||pick.country||t?.country||'',countryCode:pick.countryCode||t?.countryCode||countryCode({country:countryName}),
+        parentStopId,startDate:$('#startDate').value||null,endDate:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
       if(t)await updateDoc(doc(db,'journeys',jid,'trips',t.id),data);else await addDoc(collection(db,'journeys',jid,'trips'),{...data,createdAt:Date.now(),order:trips.reduce((max,trip)=>Math.max(max,trip.order),-1)+1});
       tmp&&map.removeLayer(tmp);tmp=null;photoItems.forEach(photo=>photo.file&&URL.revokeObjectURL(photo.preview));if(data.parentStopId)expandedStops.add(data.parentStopId);await load();toast('Saved')}
     catch(x){console.error(x);err.textContent='Save failed: '+x.message;$('#save').disabled=false;$('#save').textContent='Save'}}}

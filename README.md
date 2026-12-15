@@ -40,9 +40,8 @@ Browsers can't safely hold R2 secrets, so a tiny Worker sits in front of the buc
 ## Using it
 - Sign up, then set your **Home** location – that's where the journey starts.
 - **Add trip**: pick transport, search a place (or click the map), add travel dates, photos and a description. Give photos optional captions; only locations can select a cover image. Photos open in a carousel and full-screen viewer.
-- Add countries as top-level stops and add places visited within a country as **Locations** from that country's details. Drag the handles to reorder countries or locations; the map follows the same order. Country stops display their flags in the itinerary.
-- The itinerary shows travel connectors (including the selected arrival mode and optional travel time), date ranges and length of stay. A cover photo is used as the stop thumbnail when available.
-- Each trip is joined to the previous one with a line and a transport icon.
+- Add countries as top-level stops and add places visited within a country as **Locations** from that country's details. Country names appear without a city name, and country stops display their flags in the itinerary. Drag the handles to reorder countries or locations.
+- The map shows locations only, in itinerary order, with travel connectors (including the selected arrival mode and optional travel time). The itinerary also shows date ranges and length of stay. A location's cover photo is used as its thumbnail when available.
 - Drag the three-line handle beside a saved trip to change its order and update the route.
 - **Share** copies a read-only link (`?j=...`). Anyone with it can view but not edit. The link id is random and unguessable; keep it private if you want a private journey.
 - Deleting a trip doesn't delete its photos from R2 (cheap, but you can clear them in the dashboard).
