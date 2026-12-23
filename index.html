@@ -127,6 +127,7 @@ function countryCode(t){if(/^[A-Za-z]{2}$/.test(t?.countryCode||''))return t.cou
 function countryFlag(t){const code=countryCode(t);return code?[...code.toUpperCase()].map(c=>String.fromCodePoint(127397+c.charCodeAt())).join(''):''}
 function stayLabel(t){if(!t.startDate&&!t.endDate)return'';const start=t.startDate?new Date(`${t.startDate}T00:00:00`):null,end=t.endDate?new Date(`${t.endDate}T00:00:00`):null;
   const date=d=>`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+  if(t.isHome)return`Departs ${date(end||start)}`;
   let label=start&&end?`${date(start)} – ${date(end)}`:start?`From ${date(start)}`:`Until ${date(end)}`;
   if(start&&end){const nights=Math.max(0,Math.round((end-start)/86400000));label+=` · ${nights===0?'1 day':`${nights} night${nights===1?'':'s'}`}`}
   return label}
@@ -186,10 +187,11 @@ function draw(){layer.clearLayers();
   $('#title').textContent=!journey?.title||journey.title==='My Journey'?'Hopgood Travel Journal':journey.title;
   $('#badge').textContent=journey&&!owner?'👁 View only':'';
   $('#addBtn').hidden=!owner;$('#shareBtn').hidden=!owner;
-  const mapTrips=[];
+  const home=trips.find(t=>t.isHome&&Number.isFinite(t.lat)&&Number.isFinite(t.lng));
+  const mapTrips=home?[{...home}]:[];
   orderedTrips().filter(t=>t.parentStopId&&trips.some(parent=>parent.id===t.parentStopId)).forEach(t=>{const previous=mapTrips[mapTrips.length-1],lng=previous?t.lng+360*Math.round((previous.lng-t.lng)/360):t.lng;mapTrips.push({...t,lng})});
   mapTrips.forEach((t,i)=>{
-    L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,28],html:`<div class="pin ${t.isHome?'home':''}"><span>${t.isHome?'🏠':i}</span></div>`})})
+    L.marker([t.lat,t.lng],{icon:L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,28],html:`<div class="pin ${t.isHome?'home':''}"><span>${i}</span></div>`})})
       .on('click',()=>detail(t.id)).bindTooltip(esc(t.location)).addTo(layer);
     if(i>0){const pts=arc(mapTrips[i-1],t);
       const routeStyle={color:'#14606b',weight:3,opacity:.8,dashArray:t.mode==='plane'?'4 4':t.mode==='boat'?'10 8':null};
@@ -277,7 +279,7 @@ function form(t,parentId=null){const isHome=t?t.isHome:trips.length===0;let mode
   ${isHome?'':`<label>Arrived by</label><div class="modes">${Object.entries(ICON).map(([k,v])=>`<button type="button" data-m="${k}" title="${k}">${v}</button>`).join('')}</div>`}
   <label>Location</label><div class="row"><input type="text" id="loc" placeholder="Search a place, or click the map" value="${esc(t?.location)}"><button type="button" id="go" style="flex:0">Search</button></div><div class="hits" id="hits"></div>
   ${!isHome?`<label>Country / main stop</label><select id="parent" style="width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff"><option value="">Top-level stop</option>${trips.filter(x=>!x.parentStopId&&!x.isHome&&x.id!==t?.id).map(x=>`<option value="${esc(x.id)}" ${x.id===t?.parentStopId?'selected':''}>${esc(x.location)}</option>`).join('')}</select>`:''}
-  <label>Travel dates</label><div class="date-fields"><div><small class="mut">Arrival</small><input type="date" lang="en-GB" id="startDate" value="${esc(t?.startDate||'')}"></div><div><small class="mut">Departure</small><input type="date" lang="en-GB" id="endDate" value="${esc(t?.endDate||'')}"></div></div>
+  <label>${isHome?'Departure date':'Travel dates'}</label><div class="date-fields" ${isHome?'style="grid-template-columns:1fr"':''}>${isHome?`<div><small class="mut">Departure</small><input type="date" lang="en-GB" id="startDate" value="${esc(t?.endDate||t?.startDate||'')}"></div>`:`<div><small class="mut">Arrival</small><input type="date" lang="en-GB" id="startDate" value="${esc(t?.startDate||'')}"></div><div><small class="mut">Departure</small><input type="date" lang="en-GB" id="endDate" value="${esc(t?.endDate||'')}"></div>`}</div>
   ${!isHome?`<label>Travel time to this stop</label><input type="text" id="travelDuration" placeholder="e.g. 2h 15m" value="${esc(t?.travelDuration||'')}">`:''}
   ${!isHome?'<div id="photosField"><label>Photos</label><button type="button" id="addPh">📷 Add photos</button><input type="file" id="file" accept="image/*" multiple hidden><div id="th"></div></div>':''}
   <label>Description</label><textarea id="desc" placeholder="What happened here?">${esc(t?.description)}</textarea>
@@ -303,7 +305,7 @@ function form(t,parentId=null){const isHome=t?t.isHome:trips.length===0;let mode
   $('#cancel').onclick=()=>{tmp&&map.removeLayer(tmp);tmp=null;t?detail(t.id):list()};
   $('#save').onclick=async()=>{const err=$('#ferr');
     if(!pick||!$('#loc').value.trim()){err.textContent='Please choose a location.';return}
-    if($('#startDate').value&&$('#endDate').value&&$('#endDate').value<$('#startDate').value){err.textContent='Departure must be on or after arrival.';return}
+    if($('#startDate').value&&$('#endDate')?.value&&$('#endDate').value<$('#startDate').value){err.textContent='Departure must be on or after arrival.';return}
     $('#save').disabled=true;
     try{const savedPhotos=[];if(!isHome)for(let i=0;i<photoItems.length;i++){const photo=photoItems[i];let url=photo.url;if(photo.file){$('#save').textContent=`Uploading photos…`;url=await upload(photo.file)}savedPhotos.push({url,caption:photo.caption.trim(),cover:!!$('#parent')?.value&&photo.cover})}
       if($('#parent')?.value&&savedPhotos.length&&!savedPhotos.some(photo=>photo.cover))savedPhotos[0].cover=true;
@@ -313,7 +315,7 @@ function form(t,parentId=null){const isHome=t?t.isHome:trips.length===0;let mode
       if(!isHome&&!parentStopId&&!countryName){err.textContent='Choose a country for a top-level stop.';$('#save').disabled=false;return}
       const data={location:!isHome&&!parentStopId?countryName:enteredLocation,lat:pick.lat,lng:pick.lng,description:$('#desc').value,photos:savedPhotos,mode:isHome?null:mode,isHome,
         country:countryName||pick.country||t?.country||'',countryCode:pick.countryCode||t?.countryCode||countryCode({country:countryName}),
-        parentStopId,startDate:$('#startDate').value||null,endDate:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
+        parentStopId,startDate:$('#startDate').value||null,endDate:isHome?null:$('#endDate').value||null,travelDuration:isHome?'':$('#travelDuration').value.trim()};
       if(t)await updateDoc(doc(db,'journeys',jid,'trips',t.id),data);else await addDoc(collection(db,'journeys',jid,'trips'),{...data,createdAt:Date.now(),order:trips.reduce((max,trip)=>Math.max(max,trip.order),-1)+1});
       tmp&&map.removeLayer(tmp);tmp=null;photoItems.forEach(photo=>photo.file&&URL.revokeObjectURL(photo.preview));if(data.parentStopId)expandedStops.add(data.parentStopId);await load();toast('Saved')}
     catch(x){console.error(x);err.textContent='Save failed: '+x.message;$('#save').disabled=false;$('#save').textContent='Save'}}}
